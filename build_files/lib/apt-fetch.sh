@@ -14,10 +14,16 @@ trap 'rm -rf "$work"' EXIT
 
 gpg --batch --quiet --dearmor --output "$work/keyring.gpg" "$keyfile"
 # Prefer the inline-signed InRelease; fall back to Release + detached
-# Release.gpg like apt does (repos may publish either).
-if curl -fsSL "$repo/dists/$suite/InRelease" -o "$work/InRelease" 2>/dev/null; then
-  gpgv --quiet --keyring "$work/keyring.gpg" --output "$work/Release" "$work/InRelease"
+# Release.gpg when it is missing or fails to verify. Both are checked against
+# the same pinned key, so the fallback keeps the trust chain. (Anthropic's
+# Claude Desktop repo shipped a broken InRelease signature from 2026-12-18
+# while Release.gpg stayed good.)
+if curl -fsSL "$repo/dists/$suite/InRelease" -o "$work/InRelease" 2>/dev/null &&
+  gpgv --quiet --keyring "$work/keyring.gpg" --output "$work/Release" "$work/InRelease"; then
+  :
 else
+  echo "apt-fetch: InRelease missing or unverifiable, trying Release + Release.gpg" >&2
+  rm -f "$work/Release"
   curl -fsSL "$repo/dists/$suite/Release" -o "$work/Release"
   curl -fsSL "$repo/dists/$suite/Release.gpg" -o "$work/Release.gpg"
   gpgv --quiet --keyring "$work/keyring.gpg" "$work/Release.gpg" "$work/Release"
